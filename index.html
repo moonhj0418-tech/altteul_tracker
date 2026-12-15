@@ -348,6 +348,7 @@ const lineSub = (L) => [
 // 통신사와 상관없이 — 새 회선은 혜택 이름을 "피클"로 넣으면 자동으로 — 최대 월평균 시점(🟠)부터
 // 해지할 때까지(🔴 포함) 할 일·경고에 주의 문구를 붙인다. 텔레그램(Code.gs needPickle_)도 같은 규칙.
 const PICKLE_WARN="⚠️ 피클 방장 사전 해지 요망";
+const SUB_WARN="⚠️ 서브폰 — 전원 켜야 함";
 const needPickle=(L)=>
   (L.benefits||[]).some(b=>JSON.stringify(b).includes("피클")) &&
   (L._m?.sig==="o"||L._m?.sig==="r");
@@ -402,6 +403,8 @@ function todoItems(){
     }
   }
   for(const it of out) if(needPickle(it.L)) it.sub+=` · <strong style="color:#c0392b">${PICKLE_WARN}</strong>`;
+  // 서브폰은 전원을 켜야 혜택을 받을 수 있다 — 텔레그램(Code.gs fmtItem_)과 같은 문구 (2026-12-15)
+  for(const it of out) if(it.L.role==="서브") it.sub+=` · <strong style="color:#c0392b">${SUB_WARN}</strong>`;
   return out.sort((a,b)=>a.day-b.day || a.L.id.localeCompare(b.L.id));
 }
 
@@ -413,7 +416,8 @@ function renderTodo(){
       `<strong>${L.shortLabel}</strong> — ${SIG[m.sig][0]}. ` +
       (m.sig==="r" ? `최대 실이득 시점(${m.maxNetM})을 지났습니다.`
                    : `최대 월평균 ${m.maxAvgM} 도달. 빨강까지 ${monthsApart(TODAY,m.maxNetM)}개월.`) +
-      (needPickle(L) ? ` <strong>${PICKLE_WARN}</strong>` : "")));
+      (needPickle(L) ? ` <strong>${PICKLE_WARN}</strong>` : "") +
+      (L.role==="서브" ? ` <strong>${SUB_WARN}</strong>` : "")));
   }
   const items=todoItems(), body=$("todoBody"); body.innerHTML="";
   if(!items.length){
