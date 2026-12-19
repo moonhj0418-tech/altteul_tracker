@@ -126,6 +126,7 @@
     <div class="tabs" id="tabs">
       <button class="tab" data-view="todo" aria-selected="true">이번 달 할 일</button>
       <button class="tab" data-view="list" aria-selected="false">전체 현황</button>
+      <button class="tab" data-view="join" aria-selected="false">가입 가능</button>
     </div>
 
     <!-- 이번 달 할 일 -->
@@ -145,6 +146,19 @@
         <button class="chip" data-grp="start"   aria-pressed="false">가입년월</button>
       </div>
       <div id="listBody"></div>
+    </div>
+
+    <!-- 가입 가능 -->
+    <div id="viewJoin" class="hide">
+      <div class="row" style="margin-bottom:12px">
+        <label class="muted" for="joinAt">개통 예정일</label>
+        <input type="date" id="joinAt" style="font:inherit;padding:6px 10px;border-radius:9px;border:1px solid var(--line);background:var(--bg);color:var(--ink)">
+        <button id="joinToday">오늘</button>
+      </div>
+      <div id="joinBody"></div>
+      <p class="foot">신규 개통만 통신사 합산으로 셉니다. 번호이동은 제한에서 빠진다고 보고 세지 않았습니다(공식 확인은 안 됨).
+        트래커에 없는 회선은 해지했더라도 실제 제한에 포함될 수 있습니다. 가입 전에
+        <a href="https://www.credit.or.kr/" target="_blank" rel="noopener">credit.or.kr</a> 에서 한 번 더 조회하세요.</p>
     </div>
 
     <!-- 회선 상세 -->
@@ -612,7 +626,7 @@ function renderDetail(L){
 }
 function openDetail(id){
   renderDetail(LINES.find(L=>L.id===id));
-  show($("viewTodo"),false); show($("viewList"),false); show($("viewDetail"),true);
+  show($("viewTodo"),false); show($("viewList"),false); show($("viewJoin"),false); show($("viewDetail"),true);
   window.scrollTo(0,0);
 }
 
@@ -689,9 +703,59 @@ function renderVerify(){
    신규 회선은 `알뜰폰트래커/appsscript/Import.gs` 로 해당 회선만 넣는다.
    백업은 Apps Script `backupToDrive()` 가 매주 Drive 에 저장한다 — 그게 진짜 복구 수단이다. */
 
+/* ---------- 가입 가능 (2026-12-19) ----------
+   신규 개통 제한 두 가지를 회선의 joinDate·joinType 으로 계산한다.
+   ① 최근 180일 안에 신규 3회선 이상이면 개통이 어려울 수 있다 (엠모바일 셀프개통 안내).
+      통신사를 합쳐 세고, 번호이동은 빼고 센다 — 공식 확인은 안 된 해석이라 화면에 밝힌다.
+   ② 엠모바일 셀프개통 신규는 명의당 30일에 1회선.
+   N일째 되는 날까지 세고 그다음 날부터 뺀다 (하루 보수적). '미확인' 은 신규로 센다. */
+const JOIN_DAYS=180, JOIN_MAX=3, KTM_DAYS=30;
+const daysFrom=(a,b)=>Math.round((new Date(b+"T00:00:00")-new Date(a+"T00:00:00"))/864e5);
+function joinStatus(lines, asOf){
+  const unknown=lines.filter(L=>!L.joinDate);
+  const past=lines.filter(L=>L.joinDate&&L.joinDate<=asOf)
+    .sort((a,b)=>a.joinDate.localeCompare(b.joinDate));
+  const fresh=past.filter(L=>L.joinType!=="번호이동");
+  const used=fresh.filter(L=>daysFrom(L.joinDate,asOf)<=JOIN_DAYS);
+  const left=Math.max(0,JOIN_MAX-used.length);
+  const from=left>0 ? asOf : addDays(used[used.length-JOIN_MAX].joinDate, JOIN_DAYS+1);
+  const ktm=fresh.filter(L=>L.carrierShort==="KTM"&&daysFrom(L.joinDate,asOf)<=KTM_DAYS).pop();
+  const ktmOwn=ktm ? addDays(ktm.joinDate, KTM_DAYS+1) : asOf;
+  return {past, used, left, from, ktmFrom: ktmOwn>from?ktmOwn:from, unknown,
+          guess: used.some(L=>L.joinType!=="신규")};
+}
+let JOIN_AT=null;   // 고른 개통 예정일. 안 골랐으면 오늘
+function renderJoin(){
+  const box=$("joinBody"), asOf=JOIN_AT||todayIso();
+  $("joinAt").value=asOf; box.innerHTML="";
+  const owners=new Map();
+  for(const L of LINES){ const k=L.owner||"(미지정)"; if(!owners.has(k)) owners.set(k,[]); owners.get(k).push(L); }
+  const when=(d)=>d<=asOf ? `<strong class="ok">가능</strong>`
+                          : `<strong class="bad">어려움</strong> · <strong>${d}</strong>부터`;
+  for(const [k,arr] of owners){
+    const s=joinStatus(arr,asOf);
+    const rows=s.past.slice().reverse().map(L=>{
+      const n=daysFrom(L.joinDate,asOf), on=s.used.includes(L);
+      return `<tr class="${on?"":"past"}"><td>${L.carrierShort||""} ${(L.phone||"").slice(-6)}</td>
+        <td>${L.joinType||"미확인"}</td><td>${L.joinDate}</td><td>${n}일</td>
+        <td>${on?addDays(L.joinDate,JOIN_DAYS+1)+"부터 빠짐":L.joinType==="번호이동"?"세지 않음":"기간 지남"}</td></tr>`;
+    }).join("");
+    const c=el("div","card",`
+      <div class="lineTop"><span class="dot ${s.left>0?"g":"r"}"></span><span class="name">${k}</span>
+        <span class="badge ${s.left>0?"bg":"br"}">${JOIN_DAYS}일 신규 ${s.used.length}/${JOIN_MAX}회선</span></div>
+      <p style="margin:10px 0 2px">엠모바일 신규: ${when(s.ktmFrom)}</p>
+      <p style="margin:0 0 10px">다른 통신사 신규: ${when(s.from)}${s.left>0?` <span class="muted">(남은 자리 ${s.left})</span>`:""}</p>
+      <div class="scroll"><table><thead><tr><th>회선</th><th>방식</th><th>개통일</th><th>지난 날</th><th>${JOIN_DAYS}일 집계</th></tr></thead>
+        <tbody>${rows}</tbody></table></div>
+      ${s.guess?`<p class="foot" style="margin-bottom:0">개통방식 <strong>미확인</strong> 회선은 신규로 셌습니다. 번호이동이었다면 자리가 더 남습니다.</p>`:""}
+      ${s.unknown.length?`<p class="foot bad" style="margin-bottom:0">개통일이 없는 회선 ${s.unknown.length}개는 세지 못했습니다.</p>`:""}`);
+    c.style.marginBottom="12px"; box.append(c);
+  }
+}
+
 /* ---------- 렌더 / 부팅 ---------- */
 function render(){
-  renderTodo(); renderList(); renderVerify();
+  renderTodo(); renderList(); renderJoin(); renderVerify();
   if(CURRENT && !$("viewDetail").classList.contains("hide"))
     renderDetail(LINES.find(L=>L.id===CURRENT));
 }
@@ -702,7 +766,8 @@ async function boot(){
 }
 function setView(v){
   VIEW=v;
-  show($("viewTodo"), v==="todo"); show($("viewList"), v==="list"); show($("viewDetail"), false);
+  show($("viewTodo"), v==="todo"); show($("viewList"), v==="list");
+  show($("viewJoin"), v==="join"); show($("viewDetail"), false);
   document.querySelectorAll("[data-view]").forEach(b=>
     b.setAttribute("aria-selected", String(b.dataset.view===v)));
 }
@@ -717,6 +782,8 @@ onAuthStateChanged(auth, async (user)=>{
 });
 $("btnIn").onclick=()=>signInWithPopup(auth,provider).catch(fail);
 $("btnOut").onclick=()=>signOut(auth).catch(fail);
+$("joinAt").onchange=()=>{ JOIN_AT=$("joinAt").value||null; renderJoin(); };
+$("joinToday").onclick=()=>{ JOIN_AT=null; renderJoin(); };
 $("btnBack").onclick=()=>setView(VIEW);
 document.querySelectorAll("[data-view]").forEach(b=>{ b.onclick=()=>setView(b.dataset.view); });
 document.querySelectorAll("[data-grp]").forEach(b=>{
