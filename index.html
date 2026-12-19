@@ -460,7 +460,7 @@ function lineCard(L){
   b.innerHTML=`<div class="lineTop"><span class="dot ${m.sig}"></span>
       <span class="name">${L.shortLabel||L.id}</span>
       <span class="badge ${cls}">${label}</span></div>
-    <div class="meta">${L.label||""}</div>
+    <div class="meta">${L.label||""}${L.simType?` · <strong>${L.simType}</strong>`:""}</div>
     <div class="meta">${L.planName||""} · ${tail}</div>
     <div class="meta">최대 실이득 <strong>${won(m.maxNet)}</strong> @${m.maxNetM}
       · 최대 월평균 <strong>${won(m.maxAvg)}</strong> @${m.maxAvgM}</div>`;
@@ -546,7 +546,7 @@ function renderDetail(L){
     <div class="lineTop" style="margin-bottom:2px"><span class="dot ${m.sig}"></span>
       <h1 style="font-size:18px;margin:0">${L.shortLabel||L.id}</h1>
       <span class="badge ${cls}">${label}</span></div>
-    <p class="meta">${L.label||""}</p>
+    <p class="meta">${L.label||""}${L.simType?` · <strong>${L.simType}</strong>`:""}</p>
     <p class="meta">${L.planName||""} · ${L.role||""} · 납부 ${L.payment?.method||"?"}${
       L.payment?.dayHint?`(${L.payment.dayHint})`:""}${L.payment?.note?` · ${L.payment.note}`:""}</p>`));
 
